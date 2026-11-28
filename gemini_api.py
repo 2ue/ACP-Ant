@@ -79,14 +79,27 @@ def to_chat(body: dict, model: str, stream: bool) -> dict:
     config = body.get("generationConfig", {})
     if config.get("candidateCount", 1) != 1:
         raise ValueError("candidateCount must be 1")
-    for key in ("cachedContent", "safetySettings"):
+    for key in ("cachedContent", "safetySettings", "topK", "mediaResolution", "imageConfig"):
         if body.get(key):
             raise ValueError("%s is not supported by the ACP channel" % key)
+    if config.get("topK") is not None:
+        raise ValueError("generationConfig.topK is not supported by the ACP channel")
+    thinking = config.get("thinkingConfig") or config.get("thinking_config") or {}
+    if thinking.get("includeThoughts") or thinking.get("thinkingBudget") not in (None, 0):
+        raise ValueError("thinkingConfig.includeThoughts and thinkingBudget are not supported by ACP")
+    if thinking.get("thinkingLevel"):
+        level = str(thinking["thinkingLevel"]).lower()
+        if level not in {"minimal", "low", "medium", "high"}:
+            raise ValueError("unsupported thinkingConfig.thinkingLevel")
+        out["reasoning_effort"] = level
     for source, target in (("temperature", "temperature"), ("topP", "top_p"),
                            ("maxOutputTokens", "max_tokens"), ("stopSequences", "stop")):
         if source in config:
             out[target] = config[source]
-    if config.get("responseMimeType") == "application/json":
+    mime = config.get("responseMimeType")
+    if mime not in (None, "text/plain", "application/json"):
+        raise ValueError("generationConfig.responseMimeType is not supported")
+    if mime == "application/json":
         schema = config.get("responseJsonSchema", config.get("responseSchema"))
         out["response_format"] = ({"type": "json_schema", "json_schema": {"name": "response", "schema": schema}}
                                   if schema else {"type": "json_object"})

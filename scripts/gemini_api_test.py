@@ -105,6 +105,15 @@ class GeminiConversionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 to_chat({"contents": [{"parts": [part]}]}, "m", False)
 
+    def test_generation_options_are_translated_or_rejected(self):
+        payload = {"contents": [{"parts": [{"text": "x"}]}],
+                   "generationConfig": {"thinkingConfig": {"thinkingLevel": "high"}}}
+        self.assertEqual(to_chat(payload, "m", False)["reasoning_effort"], "high")
+        for config in ({"topK": 5}, {"thinkingConfig": {"thinkingBudget": 100}},
+                       {"responseMimeType": "application/xml"}):
+            with self.assertRaises(ValueError):
+                to_chat({"contents": [{"parts": [{"text": "x"}]}], "generationConfig": config}, "m", False)
+
 
 if __name__ == "__main__":
     unittest.main()
