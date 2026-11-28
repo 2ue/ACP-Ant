@@ -1,5 +1,10 @@
 # 更新日志
 
+## 1.5.10 — 2026-11-29
+- 新：原生 Gemini `v1beta` 模型列表、`generateContent` 和 SSE `streamGenerateContent`，支持 JSON / 图片、function calling、usageMetadata 和 Gemini 错误格式，复用现有 ACP / 官方 `agy` 账号路由。
+- 新：新增账号支持 JSON 文件、RT 文本批量导入，沿用手动 OAuth；逐账号验证，凭据不上日志，失败的新账号自动清理。
+- 新：增加 2ue fork GHCR 发布、上游 main 镜像分支和仓库维护规则；Docker Hub 开关默认关闭。
+
 网页控制面板会定期读取这个文件（只读取，不上传任何数据）：这里出现比你正在运行的版本更新的版本号时，面板顶部会提示，
 用 `git clone` + `./install.sh` 装的可以在面板里一键更新。格式：`## 版本号 — 日期`，下面每行一条 `- 改动`。
 
