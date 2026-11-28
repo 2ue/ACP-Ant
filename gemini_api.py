@@ -106,7 +106,8 @@ def to_chat(body: dict, model: str, stream: bool) -> dict:
 
 
 def usage_metadata(usage: dict) -> dict:
-    result = {"promptTokenCount": usage.get("prompt_tokens", 0), "candidatesTokenCount": usage.get("completion_tokens", 0),
+    reasoning = usage.get("completion_tokens_details", {}).get("reasoning_tokens", 0)
+    result = {"promptTokenCount": usage.get("prompt_tokens", 0), "candidatesTokenCount": max(0, usage.get("completion_tokens", 0) - reasoning),
               "totalTokenCount": usage.get("total_tokens", 0)}
     for source, key in (("prompt_tokens_details", "cachedContentTokenCount"), ("completion_tokens_details", "thoughtsTokenCount")):
         result[key] = usage.get(source, {}).get("cached_tokens" if source.startswith("prompt") else "reasoning_tokens", 0)
@@ -144,7 +145,8 @@ async def _native_stream(response, model: str):
             if "error" in item:
                 err = item["error"]
                 code = err.get("code")
-                code = code if isinstance(code, int) else 502
+                code = code if isinstance(code, int) else {"QUOTA": 429, "RATE_LIMIT": 429, "UPSTREAM_LIMIT": 429,
+                    "NO_ACCOUNT": 503, "BUSY": 503, "TIMEOUT": 504, "BLOCKED": 400, "UNKNOWN_MODEL": 404}.get(str(code), 502)
                 yield "data: %s\n\n" % error_response(code, err.get("message", "upstream error")).body.decode()
                 return
             result: dict = {"modelVersion": model}

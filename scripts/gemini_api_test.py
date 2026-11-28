@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import httpx
 import acp_ant as core
-from gemini_api import to_chat, native_stream
+from gemini_api import to_chat, native_stream, usage_metadata
 from fastapi.responses import StreamingResponse
 
 
@@ -79,6 +79,15 @@ class GeminiHTTPTests(unittest.IsolatedAsyncioTestCase):
 
 
 class GeminiConversionTests(unittest.TestCase):
+    def test_sub2api_usage_does_not_double_count_thoughts(self):
+        usage = usage_metadata({"prompt_tokens": 100, "completion_tokens": 70, "total_tokens": 170,
+                                "completion_tokens_details": {"reasoning_tokens": 50},
+                                "prompt_tokens_details": {"cached_tokens": 30}})
+        self.assertEqual(usage["candidatesTokenCount"], 20)
+        self.assertEqual(usage["thoughtsTokenCount"], 50)
+        self.assertEqual(usage["cachedContentTokenCount"], 30)
+        self.assertEqual(usage["totalTokenCount"], 170)
+
     def test_function_roundtrip_and_images(self):
         request = {"systemInstruction": {"parts": [{"text": "system"}]}, "contents": [
             {"role": "model", "parts": [{"functionCall": {"name": "f", "args": {"x": 1}}}]},
