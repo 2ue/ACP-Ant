@@ -37,7 +37,14 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - name: Verify protocol and account contracts
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
+          if [ "$REF_TYPE" = tag ]; then
+            version="$(python -c 'import acp_ant; print(acp_ant.__version__)')"
+            test "$version" = "${REF_NAME#v}"
+          fi
           python scripts/gemini_api_test.py
           python scripts/account_import_test.py
           python scripts/token_login_test.py
