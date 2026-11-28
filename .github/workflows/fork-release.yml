@@ -24,8 +24,8 @@ jobs:
           set -euo pipefail
           git fetch origin fork-main:refs/remotes/origin/fork-main
           git merge-base --is-ancestor HEAD origin/fork-main
-          if [[ "$GITHUB_REF_TYPE" == tag && ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo 'Release tags must use vMAJOR.MINOR.PATCH.' >&2
+          if [[ "$GITHUB_REF_TYPE" == tag && ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-2ue\.[0-9]+$ ]]; then
+            echo 'Release tags must use vMAJOR.MINOR.PATCH-2ue.REVISION.' >&2
             exit 1
           fi
           if [[ "$GITHUB_REF_TYPE" != tag && "$GITHUB_REF_NAME" != fork-main ]]; then
@@ -43,7 +43,9 @@ jobs:
         run: |
           if [ "$REF_TYPE" = tag ]; then
             version="$(python -c 'import acp_ant; print(acp_ant.__version__)')"
-            test "$version" = "${REF_NAME#v}"
+            tag_version="${REF_NAME#v}"
+            tag_version="${tag_version%%-2ue.*}"
+            test "$version" = "$tag_version"
           fi
           python scripts/gemini_api_test.py
           python scripts/account_import_test.py
