@@ -2935,3 +2935,7 @@ try:
     acp_panel.setup(app, sys.modules[__name__])
 except ImportError as e:   # acp_panel.py missing, or a platform without pty (the gateway itself targets Linux)
     log.warning("web panel disabled: %s", e)
+
+
+from gemini_api import install as install_gemini_api
+install_gemini_api(app, sys.modules[__name__])

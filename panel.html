@@ -522,9 +522,9 @@ function addModal(prefill) {
   $("#modal").dataset.sticky = "1";
   let mode = "token";
   openModal('<h3>添加新账号</h3>' +
-    '<div class="tabs"><button data-m="token" class="on">Refresh Token（不用打开登录页）</button><button data-m="oauth">OAuth 授权（打开 Google 登录页）</button></div>' +
+    '<div class="tabs"><button data-m="token" class="on">RT 文本</button><button data-m="json">JSON 文件</button><button data-m="oauth">手动登录</button></div>' +
     '<div class="field"><label>账号名字（可以直接用 Google 邮箱，也可以随便起，例如 g4）</label><input id="anName" value="' + esc(typeof prefill === "string" && prefill ? prefill : nextName()) + '"></div>' +
-    '<div id="anTok" style="display:none"><div class="field"><label>Refresh Token</label><textarea id="rtVal" spellcheck="false" autocomplete="off" placeholder="在此处粘贴您的 Refresh Token\n\n支持格式：\n1. 单个 Token（1//...）\n2. JSON（含 refresh_token 字段，如导出的 {email, refresh_token}）\n3. 任意包含 Token 的文本（自动提取）"></textarea></div>' +
+    '<div id="anTok" style="display:none"><div class="field"><label>选择 JSON / TXT 文件，或粘贴内容（支持批量）</label><input type="file" id="anFile" accept=".json,.txt,application/json,text/plain"><label>账号凭据内容</label><textarea id="rtVal" spellcheck="false" autocomplete="off" placeholder="在此处粘贴您的 Refresh Token\n\n支持格式：\n1. 单个 Token（1//...）\n2. JSON（含 refresh_token 字段，如导出的 {email, refresh_token}）\n3. 任意包含 Token 的文本（自动提取）"></textarea></div>' +
     '<p class="small mute">只能用 Antigravity 登录得到的 refresh_token；Gemini CLI 等其它程序的不能用。写进这个账号的登录文件（权限 600），不记日志。</p></div>' +
     '<div class="field"><label>代理（可选，例如 socks5://用户名:密码@1.2.3.4:1080；留空 = 用服务器本机网络）</label><input id="anProxy" type="password" autocomplete="off"></div>' +
     '<label class="small mute"><input type="checkbox" style="width:auto" onchange="anProxy.type=this.checked?\'text\':\'password\'"> 显示</label>' +
@@ -532,16 +532,25 @@ function addModal(prefill) {
     '<p id="anRes" class="small"></p><details><summary class="small">已经用过的代理</summary><div id="anUsed"><span class="spin"></span></div></details>' +
     '<div class="foot"><button onclick="cancelAdd()">取消</button><button class="primary" id="anNext">继续</button></div>');
   proxyTable(true).then(h => { if ($("#anUsed")) $("#anUsed").innerHTML = h; });
-  const setMode = m => { mode = m; $("#anTok").style.display = m === "token" ? "block" : "none";
+  const setMode = m => { mode = m; $("#anTok").style.display = m !== "oauth" ? "block" : "none";
     document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x.dataset.m === m));
-    $("#anNext").textContent = m === "token" ? "确认添加" : "继续授权"; };
+    $("#anNext").textContent = m !== "oauth" ? "确认导入" : "继续授权"; };
   document.querySelectorAll(".tabs button").forEach(x => x.onclick = () => setMode(x.dataset.m));
   setMode("token");
+  $("#anFile").onchange = async e => { const file = e.target.files[0]; if (file) { if (file.size > 2000000) { toast("文件不能超过 2 MB", "bad"); return; } $("#rtVal").value = await file.text(); setMode(file.name.toLowerCase().endsWith(".json") ? "json" : "token"); } };
   const auto = $("#anName").value;
   $("#rtVal").oninput = () => { const m = $("#rtVal").value.match(/"email"\s*:\s*"([^"\s]+@[^"\s]+)"/); if (m && $("#anName").value === auto) $("#anName").value = m[1]; };
   $("#anNext").onclick = async e => {
     const name = $("#anName").value.trim(), proxy = $("#anProxy").value.trim();
     try {
+      if (mode !== "oauth") {
+        const r = await busy(e.target, () => api("/accounts/import", {body: {name, proxy, content: $("#rtVal").value, format: mode === "json" ? "json" : "text"}}));
+        $("#rtVal").value = "";
+        refresh();
+        if (r.failed.length) { $("#anRes").textContent = "成功 " + r.imported.length + " 个；" + r.failed.map(x => x.name + ": " + x.error).join("；"); }
+        else { toast("已导入 " + r.imported.length + " 个账号", "ok"); delete $("#modal").dataset.sticky; closeModal(); }
+        return;
+      }
       const r = await busy(e.target, async () => {
         const c = await api("/accounts", {body: {name, proxy}});
         if (mode === "token") {

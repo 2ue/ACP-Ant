@@ -545,6 +545,46 @@ def token_body(rt: str) -> str:
                                  "expiry": "2000-01-01T00:00:00Z"}, "auth_method": "consumer"})
 
 
+def import_tokens(content: str, format: str) -> list[str]:
+    if not isinstance(content, str) or not content.strip() or len(content) > 2_000_000:
+        raise HTTPException(400, "请提供不超过 2 MB 的 JSON 或 RT 文本")
+    if format == "json":
+        try:
+            found = _find_key(json.loads(content), ("refresh_token", "refreshToken"))
+        except (ValueError, RecursionError):
+            raise HTTPException(400, "JSON 文件格式错误") from None
+        if any(not RT_RE.fullmatch(t.strip()) for t in found):
+            raise HTTPException(400, "JSON 中含无效的 refresh_token")
+        tokens = [t.strip() for t in found]
+    elif format == "text":
+        tokens = []
+        for line in content.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            token, reason = parse_refresh_token(line)
+            if not token:
+                raise HTTPException(400, "RT 文本第 %d 行无有效 refresh_token" % (len(tokens) + 1))
+            tokens.append(token)
+    else:
+        raise HTTPException(400, "导入格式必须为 json 或 text")
+    tokens = list(dict.fromkeys(tokens))
+    if not tokens or len(tokens) > 100:
+        raise HTTPException(400, "每次支持导入 1 至 100 个不同的账号")
+    return tokens
+
+
+class _ImportRequest:
+    def __init__(self, request: Request, body: dict):
+        self.request, self.body = request, body
+
+    def __getattr__(self, key):
+        return getattr(self.request, key)
+
+    async def json(self):
+        return self.body
+
+
 def token_email(home: str) -> str:
     try:
         with open(token_path(home)) as f:
@@ -828,6 +868,37 @@ async def api_create(request: Request):
         os.makedirs(os.path.join(home, d), exist_ok=True)
     core.event("info", name, "新建账号（%s）" % (("代理 %s，出口 %s %s" % (mask_proxy(proxy), ip, cc)) if proxy else "不用代理"))
     return {"ok": True, "egress_ip": ip, "country": cc, "same_ip_as": same}
+
+
+@router.post("/panel/api/accounts/import")
+async def api_import_accounts(request: Request):
+    require(request, True)
+    body = await body_of(request)
+    tokens = import_tokens(body.get("content", ""), body.get("format", "json"))
+    prefix = str(body.get("name") or "imported").strip()
+    home_of(prefix)
+    imported, failed = [], []
+    for i, token in enumerate(tokens, 1):
+        name = prefix if len(tokens) == 1 else "%s-%d" % (prefix[:55], i)
+        created = False
+        try:
+            await api_create(_ImportRequest(request, {"name": name, "proxy": body.get("proxy", "")}))
+            created = True
+            result = await api_login_token(name, _ImportRequest(request, {"refresh_token": token}))
+            await api_check(name, _ImportRequest(request, {"enable_if_ok": True}))
+            imported.append({"name": name, "email": result.get("email", "")})
+        except HTTPException as e:
+            if created:
+                drop_login(name)
+                acc = core.POOL.accounts.get(name)
+                if acc:
+                    await acc.stop_processes()
+                remove_tree(home_of(name))
+                core.POOL.scan()
+            # Do not return upstream output, which can contain submitted credentials.
+            failed.append({"index": i, "name": name, "status": e.status_code,
+                           "error": "账号已存在" if not created and os.path.exists(home_of(name)) else "导入验证失败，请检查凭据与账号代理"})
+    return {"ok": not failed, "imported": imported, "failed": failed}
 
 
 @router.post("/panel/api/accounts/{name}/enabled")
@@ -1279,8 +1350,8 @@ async def page():
 # shows a banner in the panel. Installs made by install.sh from a git clone, running as a systemd service, can update
 # in one click: update.sh (git pull --ff-only + install.sh --update), then the gateway exits and systemd restarts it.
 
-UPDATE_REPO = os.environ.get("ACPANT_UPDATE_REPO", "czg86389-hub/ACP-Ant")
-UPDATE_BRANCH = os.environ.get("ACPANT_UPDATE_BRANCH", "main")
+UPDATE_REPO = os.environ.get("ACPANT_UPDATE_REPO", "2ue/ACP-Ant")
+UPDATE_BRANCH = os.environ.get("ACPANT_UPDATE_BRANCH", "fork-main")
 UPDATE_URL = (os.environ.get("ACPANT_UPDATE_URL") or "https://raw.githubusercontent.com/%s/%s" % (UPDATE_REPO, UPDATE_BRANCH)).rstrip("/")
 try:
     UPDATE_HOURS = float(os.environ.get("ACPANT_UPDATE_CHECK_HOURS", "6") or 0)   # 0 = never check
