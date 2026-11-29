@@ -83,7 +83,9 @@ def to_chat(body: dict, model: str, stream: bool) -> dict:
         if body.get(key):
             raise ValueError("%s is not supported by the ACP channel" % key)
     if config.get("topK") is not None:
-        raise ValueError("generationConfig.topK is not supported by the ACP channel")
+        top_k = config["topK"]
+        if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 1:
+            raise ValueError("generationConfig.topK must be a positive integer")
     thinking = config.get("thinkingConfig") or config.get("thinking_config") or {}
     if thinking.get("includeThoughts") or thinking.get("thinkingBudget") not in (None, 0):
         raise ValueError("thinkingConfig.includeThoughts and thinkingBudget are not supported by ACP")
@@ -214,7 +216,7 @@ def install(app, core):
         try:
             result = await core.models(authenticate(request))
             return {"models": [{"name": "models/" + m["id"], "displayName": m["id"],
-                                "supportedGenerationMethods": ["generateContent", "streamGenerateContent"]}
+                                "supportedGenerationMethods": ["generateContent", "streamGenerateContent", "countTokens"]}
                                for m in result["data"]]}
         except HTTPException as e:
             return error_response(e.status_code, str(e.detail))
@@ -224,10 +226,27 @@ def install(app, core):
         try:
             checked = authenticate(request)
             model, sep, operation = model.rpartition(":")
-            if not sep or operation not in ("generateContent", "streamGenerateContent"):
+            if not sep or operation not in ("generateContent", "streamGenerateContent", "countTokens"):
                 return error_response(404, "unsupported Gemini method")
             stream = operation == "streamGenerateContent"
-            payload = to_chat(await core._read_body(request), model, stream)
+            body = await core._read_body(request)
+            if operation == "countTokens":
+                body = body.get("generateContentRequest", body)
+            payload = to_chat(body, model, stream)
+            if operation == "countTokens":
+                system, messages, tools, choice = core.from_openai(payload)
+                for message in messages:
+                    message["parts"] = [part if part["type"] != "image_url" else
+                                        {"type": "text", "text": "[image]"} for part in message["parts"]]
+                system, blocks = core.to_acp(system, messages, tools, choice)
+                return JSONResponse({"totalTokens": core.est_prompt(system, blocks), "estimated": True},
+                                    headers={"X-ACP-Token-Count": "estimated"})
+            ignored = [key for key in ("topK", "temperature", "topP", "maxOutputTokens", "stopSequences")
+                       if key in body.get("generationConfig", {})]
+            compatibility_headers = {}
+            if ignored:
+                compatibility_headers["X-ACP-Uncontrolled-Parameters"] = ",".join(ignored)
+                core.log.info("Gemini sampling remains controlled by ACP upstream: %s", ",".join(ignored))
             scope = dict(checked.scope)
             scope["path"] = "/v1/chat/completions"
             bridge = Request(scope, checked.receive)
@@ -238,10 +257,11 @@ def install(app, core):
                 return error_response(response.status_code, body.get("error", {}).get("message", "upstream error"))
             if stream:
                 return StreamingResponse(native_stream(response, model), media_type="text/event-stream",
-                                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", **compatibility_headers})
             body = json.loads(response.body)
-            return {"candidates": [candidate(c["message"], c.get("finish_reason")) for c in body["choices"]],
-                    "modelVersion": model, "usageMetadata": usage_metadata(body.get("usage", {}))}
+            return JSONResponse({"candidates": [candidate(c["message"], c.get("finish_reason")) for c in body["choices"]],
+                                 "modelVersion": model, "usageMetadata": usage_metadata(body.get("usage", {}))},
+                                headers=compatibility_headers)
         except HTTPException as e:
             return error_response(e.status_code, str(e.detail))
         except (ValueError, KeyError, TypeError, AttributeError) as e:

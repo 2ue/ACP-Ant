@@ -51,10 +51,11 @@ class GeminiHTTPTests(unittest.IsolatedAsyncioTestCase):
             yield "text", "你好", "test-account"
             yield "text", "，Gemini", "test-account"
 
-        payload = {"contents": [{"role": "user", "parts": [{"text": "hello"}]}]}
+        payload = {"contents": [{"role": "user", "parts": [{"text": "hello"}]}], "generationConfig": {"topK": 64}}
         with patch.object(core, "dispatch", dispatch), patch.object(core, "generate", generate):
             r = await self.client.post("/v1beta/models/gemini-test:generateContent?key=test-key", json=payload)
             self.assertEqual(r.status_code, 200, r.text)
+            self.assertIn("topK", r.headers["x-acp-uncontrolled-parameters"])
             self.assertEqual(r.json()["candidates"][0]["content"]["parts"], [{"text": "你好，Gemini"}])
             self.assertEqual(r.json()["candidates"][0]["finishReason"], "STOP")
             r = await self.client.post("/v1beta/models/gemini-test:streamGenerateContent?alt=sse&key=test-key", json=payload)
@@ -63,6 +64,18 @@ class GeminiHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any(x.get("usageMetadata") for x in frames))
             self.assertNotIn("[DONE]", r.text)
             self.assertEqual("".join(p.get("text", "") for f in frames for c in f.get("candidates", []) for p in c["content"]["parts"]), "你好，Gemini")
+
+    async def test_count_tokens_is_authenticated_offline_and_estimated(self):
+        payload = {"contents": [{"parts": [{"text": "你好 hello"}]}]}
+        with patch.object(core, "dispatch", side_effect=AssertionError("count must not contact upstream")):
+            for body in (payload, {"generateContentRequest": payload}):
+                r = await self.client.post("/v1beta/models/m:countTokens?key=test-key", json=body)
+                self.assertEqual(r.status_code, 200, r.text)
+                self.assertGreater(r.json()["totalTokens"], 0)
+                self.assertTrue(r.json()["estimated"])
+                self.assertEqual(r.headers["x-acp-token-count"], "estimated")
+        r = await self.client.post("/v1beta/models/m:countTokens", json=payload)
+        self.assertEqual(r.status_code, 401)
 
     async def test_fragmented_tool_stream(self):
         events = [
@@ -109,7 +122,7 @@ class GeminiConversionTests(unittest.TestCase):
         payload = {"contents": [{"parts": [{"text": "x"}]}],
                    "generationConfig": {"thinkingConfig": {"thinkingLevel": "high"}}}
         self.assertEqual(to_chat(payload, "m", False)["reasoning_effort"], "high")
-        for config in ({"topK": 5}, {"thinkingConfig": {"thinkingBudget": 100}},
+        for config in ({"topK": 0}, {"topK": True}, {"thinkingConfig": {"thinkingBudget": 100}},
                        {"responseMimeType": "application/xml"}):
             with self.assertRaises(ValueError):
                 to_chat({"contents": [{"parts": [{"text": "x"}]}], "generationConfig": config}, "m", False)

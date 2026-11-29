@@ -1,14 +1,14 @@
 # Roadmap
 
 ## Done
-- Fork created under 2ue.
-- Account input changes implemented locally.
+- Fork branch rules, JSON/RT/manual onboarding, GHCR release and server 17 deployment.
 
 ## In Progress
-- Test, build and fork branch publication.
+- Gemini CLI parameter compatibility and native token counting.
+- Recreate sk Gemini upstream accounts while retaining groups and downstream API keys.
 
 ## Next
-- Publish and verify GHCR.
+- Publish patches, deploy, run native and CLI/tool regression tests, record evidence.
 
 ## Deferred
-- Replace production containers.
+- Exact Google tokenizer and ACP sampling control, unavailable from upstream transport.
