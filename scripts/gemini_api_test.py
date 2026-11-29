@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import httpx
 import acp_ant as core
-from gemini_api import to_chat, native_stream, usage_metadata
+from gemini_api import to_chat, native_stream, usage_metadata, candidate
 from fastapi.responses import StreamingResponse
 
 
@@ -93,6 +93,11 @@ class GeminiHTTPTests(unittest.IsolatedAsyncioTestCase):
 
 
 class GeminiConversionTests(unittest.TestCase):
+    def test_reasoning_is_separate_from_answer(self):
+        result = candidate({"content": "answer", "reasoning_content": "reasoning"}, "stop")
+        self.assertEqual(result["content"]["parts"], [
+            {"text": "reasoning", "thought": True}, {"text": "answer"}])
+
     def test_sub2api_usage_does_not_double_count_thoughts(self):
         usage = usage_metadata({"prompt_tokens": 100, "completion_tokens": 70, "total_tokens": 170,
                                 "completion_tokens_details": {"reasoning_tokens": 50},
