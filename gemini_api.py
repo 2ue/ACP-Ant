@@ -87,8 +87,12 @@ def to_chat(body: dict, model: str, stream: bool) -> dict:
         if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 1:
             raise ValueError("generationConfig.topK must be a positive integer")
     thinking = config.get("thinkingConfig") or config.get("thinking_config") or {}
-    if thinking.get("includeThoughts") or thinking.get("thinkingBudget") not in (None, 0):
-        raise ValueError("thinkingConfig.includeThoughts and thinkingBudget are not supported by ACP")
+    if "includeThoughts" in thinking and not isinstance(thinking["includeThoughts"], bool):
+        raise ValueError("thinkingConfig.includeThoughts must be boolean")
+    if thinking.get("thinkingBudget") is not None:
+        budget = thinking["thinkingBudget"]
+        if isinstance(budget, bool) or not isinstance(budget, int) or budget < -1:
+            raise ValueError("thinkingConfig.thinkingBudget must be -1 or a non-negative integer")
     if thinking.get("thinkingLevel"):
         level = str(thinking["thinkingLevel"]).lower()
         if level not in {"minimal", "low", "medium", "high"}:
@@ -133,6 +137,8 @@ def usage_metadata(usage: dict) -> dict:
 
 def candidate(message: dict, finish: str | None = None) -> dict:
     parts = []
+    if message.get("reasoning_content"):
+        parts.append({"text": message["reasoning_content"], "thought": True})
     if message.get("content"):
         parts.append({"text": message["content"]})
     for call in message.get("tool_calls", []):
@@ -173,12 +179,12 @@ async def _native_stream(response, model: str):
                         acc["id"] = call["id"]
                     for key in ("name", "arguments"):
                         acc["function"][key] += call.get("function", {}).get(key, "")
-                message = {"content": delta.get("content")}
+                message = {"content": delta.get("content"), "reasoning_content": delta.get("reasoning_content")}
                 finish = choice.get("finish_reason")
                 if finish and calls:
                     message["tool_calls"] = list(calls.values())
                     calls.clear()
-                if message.get("content") or message.get("tool_calls") or finish:
+                if message.get("content") or message.get("reasoning_content") or message.get("tool_calls") or finish:
                     result["candidates"] = [candidate(message, finish)]
             if "usage" in item:
                 result["usageMetadata"] = usage_metadata(item["usage"])
@@ -243,6 +249,9 @@ def install(app, core):
                                     headers={"X-ACP-Token-Count": "estimated"})
             ignored = [key for key in ("topK", "temperature", "topP", "maxOutputTokens", "stopSequences")
                        if key in body.get("generationConfig", {})]
+            thinking = body.get("generationConfig", {}).get("thinkingConfig") or body.get("generationConfig", {}).get("thinking_config") or {}
+            if "thinkingBudget" in thinking:
+                ignored.append("thinkingBudget")
             compatibility_headers = {}
             if ignored:
                 compatibility_headers["X-ACP-Uncontrolled-Parameters"] = ",".join(ignored)

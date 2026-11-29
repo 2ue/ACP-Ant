@@ -51,7 +51,8 @@ class GeminiHTTPTests(unittest.IsolatedAsyncioTestCase):
             yield "text", "你好", "test-account"
             yield "text", "，Gemini", "test-account"
 
-        payload = {"contents": [{"role": "user", "parts": [{"text": "hello"}]}], "generationConfig": {"topK": 64}}
+        payload = {"contents": [{"role": "user", "parts": [{"text": "hello"}]}], "generationConfig": {
+            "topK": 64, "thinkingConfig": {"includeThoughts": True, "thinkingBudget": -1}}}
         with patch.object(core, "dispatch", dispatch), patch.object(core, "generate", generate):
             r = await self.client.post("/v1beta/models/gemini-test:generateContent?key=test-key", json=payload)
             self.assertEqual(r.status_code, 200, r.text)
@@ -122,7 +123,7 @@ class GeminiConversionTests(unittest.TestCase):
         payload = {"contents": [{"parts": [{"text": "x"}]}],
                    "generationConfig": {"thinkingConfig": {"thinkingLevel": "high"}}}
         self.assertEqual(to_chat(payload, "m", False)["reasoning_effort"], "high")
-        for config in ({"topK": 0}, {"topK": True}, {"thinkingConfig": {"thinkingBudget": 100}},
+        for config in ({"topK": 0}, {"topK": True}, {"thinkingConfig": {"thinkingBudget": -2}},
                        {"responseMimeType": "application/xml"}):
             with self.assertRaises(ValueError):
                 to_chat({"contents": [{"parts": [{"text": "x"}]}], "generationConfig": config}, "m", False)
